@@ -162,3 +162,8 @@ footer span:last-child { white-space: nowrap; overflow: hidden; text-overflow: e
   .brand { min-width: auto; }
   .tools button { padding-inline: 6px; }
 }
+.virtual-item { position: absolute; inset-inline: 0; }
+.virtual-item > .file-row, .virtual-item > h2 { width: 100%; height: 100%; }
+.diff-row { display: block; padding: 2px 14px; min-width: 100%; width: max-content; min-height: 22px; }
+.diff-row input { margin: 0 7px 0 0; vertical-align: text-bottom; }
+.dialog-error { color: var(--danger); }

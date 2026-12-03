@@ -13,4 +13,4 @@ GitCanvas uses the following direct runtime components. Exact transitive version
 
 Development tools include Vite and Vitest (MIT), TypeScript (Apache-2.0), and Rust tempfile (MIT OR Apache-2.0). Git for Windows, Git Credential Manager and OpenSSH are independently installed. The application icon is original.
 
-Before public distribution, collect the exact runtime dependency notices and upstream license texts for the Windows installer and make them available with the packaged product. This inventory is an overview of direct dependencies.
+The Windows CI workflow generates `THIRD_PARTY_NOTICES.txt` from the locked runtime dependency graph and the license files shipped by those packages. The installers and development MSIX include this file. Review it for dependencies with licensing terms or notices referenced outside their source distributions before public distribution.

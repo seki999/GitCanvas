@@ -27,6 +27,6 @@ npm run tauri -- build --target x86_64-pc-windows-msvc --bundles msi,nsis --ci -
 - [简体中文](docs/USER_GUIDE.zh-CN.md) · [日本語](docs/USER_GUIDE.ja.md) · [English](docs/USER_GUIDE.en.md)
 - [架构](ARCHITECTURE.md) · [测试报告](TEST_REPORT.md) · [Microsoft Store 发布](STORE_PUBLISH_GUIDE.md) · [隐私政策](PRIVACY_POLICY.md) · [第三方许可](THIRD_PARTY_LICENSES.md)
 - Pull 使用快进模式。已有仓库的 Fetch、Pull 和 Push 采用 Git 配置。Clone 接受 HTTPS 和 SSH。
-- 行级暂存适用于受跟踪的现有 UTF‑8 文本文件，支持在已有暂存改动的基础上继续选择。新增文件、整文件删除、二进制、非 UTF‑8 或缺少末尾换行时请使用文件级暂存。
+- 行级暂存适用于有完整换行的 UTF‑8 文本，支持新增、修改和删除，也可在已有暂存改动的基础上继续选择。二进制、非 UTF‑8 或缺少末尾换行时请使用文件级暂存。
 - 冲突支持采用 ours 或 theirs 并暂存。手动编辑或删除冲突文件后可在工作区标记已解决。GitCanvas 不提供内置三方编辑器。
-- 路径状态按文件展示，大仓库的提交列表按页读取并虚拟化。完整工作区状态和所选 Diff 仍由 Git 一次返回。
+- 路径状态按文件展示，大仓库的提交列表按页读取。提交、工作区文件和 Diff 列表采用虚拟滚动。完整工作区状态和所选 Diff 仍由 Git 一次返回。

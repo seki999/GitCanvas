@@ -31,18 +31,38 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo test --locked -p gitcanvas-core
       - run: cargo check --locked -p gitcanvas --target x86_64-pc-windows-msvc
-      - run: npm run tauri -- build --target x86_64-pc-windows-msvc --bundles msi,nsis --ci -- --locked
+      - run: python scripts/generate-notices.py
+      - run: npm run tauri -- build --target x86_64-pc-windows-msvc --bundles msi,nsis --config scripts/windows-bundle.json --ci -- --locked
+      - name: Collect Windows artifacts
+        shell: pwsh
+        run: |
+          $release = 'target/x86_64-pc-windows-msvc/release'
+          $installers = New-Item -ItemType Directory target/artifacts/installers
+          $standalone = New-Item -ItemType Directory target/artifacts/unpackaged
+          Copy-Item (Get-Item "$release/bundle/msi/*.msi") $installers
+          Copy-Item (Get-Item "$release/bundle/nsis/*.exe") $installers
+          Copy-Item "$release/gitcanvas.exe" $standalone
+          foreach ($folder in @($installers, $standalone)) {
+            Copy-Item target/notices/THIRD_PARTY_NOTICES.txt $folder
+          }
       - name: Upload MSI and EXE
         uses: actions/upload-artifact@v4
         with:
           name: GitCanvas-Windows-x64
-          path: |
-            target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
-            target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          path: target/artifacts/installers/
           if-no-files-found: error
       - name: Upload unpackaged x64 executable
         uses: actions/upload-artifact@v4
         with:
           name: GitCanvas-Windows-x64-unpackaged
-          path: target/x86_64-pc-windows-msvc/release/gitcanvas.exe
+          path: target/artifacts/unpackaged/
+          if-no-files-found: error
+      - name: Build unsigned MSIX with development identity
+        shell: pwsh
+        run: ./scripts/build-msix.ps1 -IdentityName GitCanvas.Dev -Publisher 'CN=GitCanvas Development' -PublisherDisplayName 'GitCanvas Development'
+      - name: Upload development MSIX
+        uses: actions/upload-artifact@v4
+        with:
+          name: GitCanvas-Windows-x64-MSIX-development
+          path: GitCanvas-x64.msix
           if-no-files-found: error

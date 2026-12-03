@@ -8,9 +8,13 @@
 | 提交图单元测试 | `npm test` | 主线、合并线、跨页延续 |
 | Rust 单元及集成测试 | `cargo test --locked -p gitcanvas-core` | 策略、补丁、Unicode 路径、暂存和提交、冲突、储藏、标签、重置、Reflog，以及对临时裸仓库的 Fetch、Pull、Push |
 | Windows Rust/Tauri 编译检查 | `cargo check --locked -p gitcanvas --target x86_64-pc-windows-msvc` | IPC 注册、原生确认和 Windows 进程启动 |
-| Windows x64 安装包 | Windows x64 工作流 | MSI、NSIS EXE |
+| Windows x64 安装包 | Windows x64 工作流 | MSI、NSIS EXE、开发身份的未签名 MSIX |
 
 最新 CI 结果及产物以 GitHub Actions 对应提交的记录为准。[Windows x64 工作流](https://github.com/seki999/GitCanvas/actions/workflows/windows.yml)
+
+## 本地执行结果
+
+Linux Cloud 环境中，前端类型检查和生产构建通过，3 项提交图测试通过，3 项 Rust 单元测试和 7 项临时仓库集成测试通过。测试包括新增及删除 UTF‑8 文本的部分暂存和处理删除冲突。
 
 ## 发布前验收
 

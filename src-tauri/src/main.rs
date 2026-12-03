@@ -62,8 +62,8 @@ async fn worker<T: Send + 'static>(job: impl FnOnce() -> Result<T> + Send + 'sta
         .map_err(|_| "worker_failed")?
 }
 
-fn confirm(app: &tauri::AppHandle, language: &str, trust: bool) -> bool {
-    let message = match (language, trust) {
+fn confirm(app: &tauri::AppHandle, language: &str, command: Option<&str>) -> bool {
+    let message = match (language, command.is_none()) {
         ("zh", true) => "仅打开你信任的目录。Git 可以运行本地配置指定的钩子、过滤器和凭证工具。是否继续？",
         ("ja", true) => "信頼できるフォルダーのみ開いてください。Git はローカル設定のフック、フィルター、認証ヘルパーを実行できます。続行しますか？",
         (_, true) => "Open only folders you trust. Git can run locally configured hooks, filters and credential helpers. Continue?",
@@ -73,7 +73,10 @@ fn confirm(app: &tauri::AppHandle, language: &str, trust: bool) -> bool {
     };
     app.dialog()
         .message(message)
-        .title("GitCanvas")
+        .title(command.map_or_else(
+            || "GitCanvas".to_owned(),
+            |command| format!("GitCanvas · {command}"),
+        ))
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancel)
         .blocking_show()
@@ -106,7 +109,7 @@ async fn open_repo(
                     .map_err(|_| "invalid_utf8".into());
             }
         }
-        if !confirm(&app, &language, true) {
+        if !confirm(&app, &language, None) {
             return Err("cancelled".into());
         }
         let _lock = state.mutation.lock().map_err(|_| "worker_failed")?;
@@ -177,11 +180,17 @@ async fn mutate_repo(
     worker(move || {
         let state = app.state::<Workspace>();
         let repo = approved(&state, repo)?;
-        if action.requires_confirmation() && !confirm(&app, &language, false) {
-            return Err("cancelled".into());
+        if let Some(command) = action.confirmation_command() {
+            if !confirm(&app, &language, Some(command)) {
+                return Err("cancelled".into());
+            }
         }
         let _lock = state.mutation.lock().map_err(|_| "worker_failed")?;
-        Git::discover()?.apply(&repo, action)
+        let git = Git::discover()?;
+        if git.root(&repo)? != repo {
+            return Err("invalid_folder".into());
+        }
+        git.apply(&repo, action)
     })
     .await
 }

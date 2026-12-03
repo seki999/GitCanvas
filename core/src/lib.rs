@@ -49,6 +49,7 @@ pub enum Action {
     },
     Branch {
         name: String,
+        target: Option<String>,
     },
     Merge {
         target: String,
@@ -115,23 +116,36 @@ pub enum Sequence {
 }
 
 impl Action {
-    pub fn requires_confirmation(&self) -> bool {
-        matches!(
-            self,
-            Self::Commit { amend: true, .. }
-                | Self::Pull
-                | Self::Push
-                | Self::Checkout { .. }
-                | Self::Merge { .. }
-                | Self::Rebase { .. }
-                | Self::CherryPick { .. }
-                | Self::Revert { .. }
-                | Self::Reset { .. }
-                | Self::Stash { .. }
-                | Self::StashPop { .. }
-                | Self::Resolve { .. }
-                | Self::Sequence { .. }
-        )
+    pub fn confirmation_command(&self) -> Option<&'static str> {
+        match self {
+            Self::Commit { amend: true, .. } => Some("git commit --amend"),
+            Self::Pull => Some("git pull --ff-only"),
+            Self::Push => Some("git push"),
+            Self::Checkout { .. } => Some("git switch"),
+            Self::Merge { .. } => Some("git merge"),
+            Self::Rebase { .. } => Some("git rebase"),
+            Self::CherryPick { .. } => Some("git cherry-pick"),
+            Self::Revert { .. } => Some("git revert"),
+            Self::Reset { mode, .. } => Some(match mode {
+                ResetMode::Hard => "git reset --hard",
+                ResetMode::Mixed => "git reset --mixed",
+                ResetMode::Soft => "git reset --soft",
+            }),
+            Self::Stash { .. } => Some("git stash push"),
+            Self::StashPop { .. } => Some("git stash pop"),
+            Self::Resolve { .. } => Some("git checkout / git add / git rm"),
+            Self::Sequence { operation, abort } => Some(match (operation, abort) {
+                (Sequence::Merge, true) => "git merge --abort",
+                (Sequence::Merge, false) => "git merge --continue",
+                (Sequence::Rebase, true) => "git rebase --abort",
+                (Sequence::Rebase, false) => "git rebase --continue",
+                (Sequence::CherryPick, true) => "git cherry-pick --abort",
+                (Sequence::CherryPick, false) => "git cherry-pick --continue",
+                (Sequence::Revert, true) => "git revert --abort",
+                (Sequence::Revert, false) => "git revert --continue",
+            }),
+            _ => None,
+        }
     }
 }
 
@@ -164,8 +178,10 @@ impl Git {
             "-c",
             "protocol.file.allow=user",
         ]);
-        let path_command = matches!(args.first(), Some(&"add" | &"rm" | &"checkout"))
-            || args.starts_with(&["reset", "HEAD"])
+        let path_command = matches!(
+            args.first(),
+            Some(&"add" | &"rm" | &"checkout" | &"ls-files")
+        ) || args.starts_with(&["reset", "HEAD"])
             || (args.starts_with(&["diff"]) && !args.starts_with(&["diff", "--no-index"]));
         if path_command {
             cmd.arg("--literal-pathspecs");
@@ -280,10 +296,13 @@ impl Git {
         let authority = url
             .split_once("://")
             .map(|(_, tail)| tail.split('/').next().unwrap_or_default());
-        let embedded = url.starts_with("https://") && authority.is_some_and(|a| a.contains('@'));
+        let embedded = authority
+            .and_then(|a| a.rsplit_once('@'))
+            .is_some_and(|(user, _)| url.starts_with("https://") || user.contains(':'));
         if !valid_name
             || !supported
             || embedded
+            || url.contains(['?', '#'])
             || url.starts_with('-')
             || url.chars().any(char::is_control)
         {
@@ -540,7 +559,10 @@ impl Git {
                 }
                 run(&["switch", "--no-guess", "--", &branch])
             }
-            Action::Branch { name } => run(&["branch", "--", &name]),
+            Action::Branch { name, target } => match target.filter(|value| !value.is_empty()) {
+                Some(target) => run(&["branch", "--", &name, &self.revision(repo, &target)?]),
+                None => run(&["branch", "--", &name]),
+            },
             Action::Merge { target } => {
                 run(&["merge", "--no-edit", "--", &self.revision(repo, &target)?])
             }
@@ -583,10 +605,19 @@ impl Git {
                 {
                     return Err("invalid_input".into());
                 }
-                let flag = match side {
-                    Side::Ours => "--ours",
-                    Side::Theirs => "--theirs",
+                let (flag, stage) = match side {
+                    Side::Ours => ("--ours", "2"),
+                    Side::Theirs => ("--theirs", "3"),
                 };
+                let entries = self.text(repo, &["ls-files", "-u", "-z", "--", &path])?;
+                let has_blob = entries.split_terminator('\0').any(|item| {
+                    item.split_once('\t').is_some_and(|(metadata, _)| {
+                        metadata.split_whitespace().last() == Some(stage)
+                    })
+                });
+                if !has_blob {
+                    return run(&["rm", "-f", "--", &path]);
+                }
                 run(&["checkout", flag, "--", &path])?;
                 run(&["add", "--", &path])
             }
@@ -628,9 +659,18 @@ fn partial_patch(diff: &str, selected: &[usize]) -> Result<String> {
         .position(|line| line.starts_with("@@ "))
         .ok_or("unsupported_patch")?;
     if lines[..first].iter().any(|line| {
-        !["diff --git ", "index ", "--- ", "+++ "]
-            .iter()
-            .any(|p| line.starts_with(p))
+        ![
+            "diff --git ",
+            "index ",
+            "--- ",
+            "+++ ",
+            "new file mode ",
+            "deleted file mode ",
+            "old mode ",
+            "new mode ",
+        ]
+        .iter()
+        .any(|p| line.starts_with(p))
     }) || lines.iter().any(|line| line.starts_with("\\"))
     {
         return Err("unsupported_patch".into());
@@ -646,7 +686,33 @@ fn partial_patch(diff: &str, selected: &[usize]) -> Result<String> {
         return Err("invalid_input".into());
     }
     let selected: std::collections::HashSet<_> = selected.iter().copied().collect();
-    let mut patch = lines[..first].concat();
+    let header = &lines[..first];
+    let deleting = header
+        .iter()
+        .any(|line| line.starts_with("deleted file mode "));
+    let partial_delete = deleting
+        && lines[first..]
+            .iter()
+            .enumerate()
+            .any(|(index, line)| line.starts_with('-') && !selected.contains(&(first + index)));
+    let mut patch = String::new();
+    for line in header {
+        if line.starts_with("old mode ") || line.starts_with("new mode ") {
+            continue;
+        }
+        if partial_delete && line.starts_with("+++ ") {
+            let old_path = header
+                .iter()
+                .find_map(|line| line.strip_prefix("--- "))
+                .ok_or("unsupported_patch")?;
+            patch.push_str("+++ ");
+            patch.push_str(old_path);
+        } else if !(partial_delete
+            && (line.starts_with("deleted file mode ") || line.starts_with("index ")))
+        {
+            patch.push_str(line);
+        }
+    }
     let mut delta = 0i64;
     let mut index = first;
     while index < lines.len() {
@@ -721,15 +787,17 @@ mod tests {
 
     #[test]
     fn risk_policy_marks_history_rewrites_and_remote_writes() {
-        assert!(Action::Push.requires_confirmation());
+        assert_eq!(Action::Push.confirmation_command(), Some("git push"));
         assert!(Action::Reset {
             mode: ResetMode::Hard,
             target: "HEAD".into()
         }
-        .requires_confirmation());
+        .confirmation_command()
+        .is_some());
         assert!(!Action::Stage {
             path: "file".into()
         }
-        .requires_confirmation());
+        .confirmation_command()
+        .is_some());
     }
 }

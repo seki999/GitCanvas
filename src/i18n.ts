@@ -50,7 +50,7 @@ const strings: Record<string, [string, string, string]> = {
   invalid_folder: ['Choose an accessible repository folder.', '请选择可访问的仓库目录。', 'アクセスできるリポジトリフォルダーを選択してください。'],
   invalid_input: ['Check the values entered for this operation.', '请检查该操作的输入。', '入力した値を確認してください。'],
   invalid_utf8: ['Git output contains text outside UTF-8.', 'Git 输出包含非 UTF-8 文本。', 'Git の出力に UTF-8 以外のテキストが含まれています。'],
-  unsupported_patch: ['Line staging requires an existing UTF-8 text file with complete lines. Use file staging for other changes.', '行级暂存需要已有的 UTF-8 文本文件及完整行。其他改动请使用文件级暂存。', '行のステージには既存の UTF-8 テキストファイルと完全な行が必要です。その他の変更はファイル単位でステージしてください。'],
+  unsupported_patch: ['Line staging requires a UTF-8 text file with complete lines. Use file staging for other changes.', '行级暂存需要包含完整行的 UTF-8 文本。其他改动请使用文件级暂存。', '行のステージには完全な行を含む UTF-8 テキストが必要です。その他の変更はファイル単位でステージしてください。'],
   stale_diff: ['The diff changed. Select lines from the refreshed diff.', '差异已变化，请在刷新后重新选行。', '差分が変更されました。更新された差分から行を選び直してください。'],
   destination_exists: ['The clone destination already exists.', '克隆目标已存在。', 'クローン先は既に存在します。'],
   failed: ['The operation failed.', '操作失败。', '操作に失敗しました。'],

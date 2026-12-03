@@ -143,6 +143,7 @@ fn branch_merge_conflict_continue_tag_and_stash() {
             dir,
             Action::Branch {
                 name: "feature".into(),
+                target: None,
             },
         )
         .unwrap();
@@ -240,6 +241,7 @@ fn rebase_cherry_pick_revert_and_reset() {
             dir,
             Action::Branch {
                 name: "feature".into(),
+                target: None,
             },
         )
         .unwrap();
@@ -375,4 +377,105 @@ fn remote_fetch_pull_and_push_only_use_temporary_repositories() {
             .unwrap_err(),
         "invalid_input"
     );
+}
+
+#[test]
+fn partial_add_and_delete_of_unicode_named_files() {
+    let (temp, engine) = fixture();
+    let dir = temp.path();
+    commit_empty(dir);
+    let path = "追加 [a].txt";
+    fs::write(dir.join(path), "one\ntwo\nthree\n").unwrap();
+    let apply = |staged: bool, text: &str| {
+        let snapshot = engine.diff(dir, path, staged, staged).unwrap();
+        let line = snapshot.lines().position(|line| line == text).unwrap();
+        engine
+            .apply(
+                dir,
+                Action::StageLines {
+                    path: path.into(),
+                    snapshot,
+                    staged,
+                    lines: vec![line],
+                },
+            )
+            .unwrap();
+    };
+    apply(false, "+two");
+    assert_eq!(git(dir, &["show", ":追加 [a].txt"]), "two\n");
+    stage(&engine, dir, path);
+    apply(true, "-two");
+    assert_eq!(git(dir, &["show", ":追加 [a].txt"]), "one\nthree\n");
+    stage(&engine, dir, path);
+    commit(&engine, dir, "add");
+    fs::remove_file(dir.join(path)).unwrap();
+    apply(false, "-three");
+    assert_eq!(git(dir, &["show", ":追加 [a].txt"]), "one\ntwo\n");
+}
+
+fn commit_empty(dir: &Path) {
+    git(dir, &["commit", "--allow-empty", "-m", "base"]);
+}
+
+#[test]
+fn deletion_conflict_can_take_the_deleted_side() {
+    let (temp, engine) = fixture();
+    let dir = temp.path();
+    let path = "delete [me].txt";
+    fs::write(dir.join(path), "base\n").unwrap();
+    stage(&engine, dir, path);
+    commit(&engine, dir, "base");
+    engine
+        .apply(
+            dir,
+            Action::Branch {
+                name: "remove".into(),
+                target: Some("HEAD".into()),
+            },
+        )
+        .unwrap();
+    engine
+        .apply(
+            dir,
+            Action::Checkout {
+                branch: "remove".into(),
+            },
+        )
+        .unwrap();
+    fs::remove_file(dir.join(path)).unwrap();
+    stage(&engine, dir, path);
+    commit(&engine, dir, "remove");
+    engine
+        .apply(
+            dir,
+            Action::Checkout {
+                branch: "main".into(),
+            },
+        )
+        .unwrap();
+    fs::write(dir.join(path), "modified\n").unwrap();
+    stage(&engine, dir, path);
+    commit(&engine, dir, "modify");
+    assert_eq!(
+        engine
+            .apply(
+                dir,
+                Action::Merge {
+                    target: "remove".into()
+                }
+            )
+            .unwrap_err(),
+        "git_conflict"
+    );
+    engine
+        .apply(
+            dir,
+            Action::Resolve {
+                path: path.into(),
+                side: Side::Theirs,
+            },
+        )
+        .unwrap();
+    assert!(!dir.join(path).exists());
+    assert!(!engine.status(dir).unwrap().iter().any(|file| file.conflict));
 }

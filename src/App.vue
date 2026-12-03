@@ -5,6 +5,7 @@ import { useWorkspace, openRepo, read, mutate, type Commit, type FileStatus, typ
 import { translate } from './i18n'
 import { buildGraph, edgePath, laneColor, laneX } from './graph'
 import mark from './mark.svg'
+import VirtualRows from './VirtualRows.vue'
 
 const store = useWorkspace()
 const t = (key: string) => translate(store.language, key)
@@ -53,14 +54,26 @@ const width = computed(() => appliedSearch.value ? 0 : Math.min(330, 28 + 15 * g
 const start = computed(() => Math.max(0, Math.floor(scroll.value / rowHeight) - 6))
 const visible = computed(() => commits.value.slice(start.value, start.value + Math.ceil(height.value / rowHeight) + 13))
 const diffLines = computed(() => details.value.split('\n'))
+const diffColumns = computed(() => Math.min(16_000, 12 + diffLines.value.reduce(
+  (max, line) => Math.max(max, line.length + 3 * (line.split('\t').length - 1)), 0)))
+const patchClass = (line: string) => line.startsWith('+') ? 'addition' :
+  line.startsWith('-') ? 'deletion' : line.startsWith('@@') ? 'hunk' : ''
+
 const fileGroups = computed(() => [
   { label: 'conflicts', staged: false, files: status.value.files.filter(file => file.conflict) },
   { label: 'unstaged', staged: false, files: status.value.files.filter(file => !file.conflict && file.worktree !== ' ') },
   { label: 'staged', staged: true, files: status.value.files.filter(file => !file.conflict && ![' ', '?'].includes(file.index)) },
 ])
+const fileRows = computed(() => fileGroups.value.flatMap(group => {
+  if (!group.files.length) return []
+  const heading = { kind: 'heading' as const, label: group.label, count: group.files.length }
+  const files = group.files.map(file => ({ kind: 'file' as const, file, staged: group.staged }))
+  return [heading, ...files]
+}))
 const actions = ['checkout', 'branch', 'merge', 'rebase', 'cherryPick', 'revert', 'reset', 'stash', 'stashPop', 'tag', 'sequence']
+const firstHunk = computed(() => diffLines.value.findIndex(line => line.startsWith('@@ ')))
 const canUseLines = computed(() => !!selectedFile.value && !selectedFile.value.conflict &&
-  /(^|\n)@@ /.test(details.value) && !/(^|\n)(new file mode|deleted file mode|\\ No newline)/.test(details.value))
+  firstHunk.value >= 0 && !/(^|\n)\\ No newline/.test(details.value))
 
 function report(reason: unknown) {
   const code = typeof reason === 'string' && /^[a-z_]+$/.test(reason) ? reason : 'failed'
@@ -219,6 +232,7 @@ async function execute(action: Request) {
 
 function actionForm(kind: string, value = '') {
   if (working.value) return
+  error.value = ''
   form.value = kind
   formName.value = ''
   target.value = value || (kind === 'stashPop' ? stashList.value[0] ?? '' : kind === 'reset' || kind === 'tag' ? 'HEAD' : '')
@@ -244,7 +258,6 @@ function context(event: MouseEvent, items: NonNullable<typeof menu.value>['items
 
 function commitContext(event: MouseEvent, item: Commit) {
   context(event, ['branch', 'tag', 'merge', 'rebase', 'cherryPick', 'revert', 'reset']
-    .filter(kind => kind !== 'branch')
     .map(kind => ({ label: kind, run: () => actionForm(kind, item.id) })))
 }
 
@@ -413,25 +426,27 @@ onUnmounted(() => {
             </div>
             <section class="inspector">
               <div v-if="selectedCommit" class="inspector-head"><strong class="truncate">{{ selectedCommit.subject }}</strong><code>{{ selectedCommit.id.slice(0, 12) }}</code></div>
-              <div v-if="details" class="patch scroll"><div v-for="(line, index) in diffLines" :key="index" :class="line.startsWith('+') ? 'addition' : line.startsWith('-') ? 'deletion' : line.startsWith('@@') ? 'hunk' : ''">{{ line || ' ' }}</div></div>
+              <VirtualRows v-if="details" v-slot="{ row: line }" class="patch" :rows="diffLines" :row-height="22"
+                :columns="diffColumns" :reset-key="selectedCommit?.id">
+                <div class="diff-row" :class="patchClass(line)">{{ line || ' ' }}</div>
+              </VirtualRows>
               <p v-else class="placeholder">{{ t('selectCommit') }}</p>
             </section>
           </div>
           <div v-else-if="view === 'workspace'" class="workarea">
             <section class="file-panel">
-              <div class="scroll">
-                <p v-if="!status.files.length" class="placeholder">{{ t('noFiles') }}</p>
-                <template v-for="group in fileGroups" :key="group.label">
-                  <h2 v-if="group.files.length">{{ t(group.label) }} <span class="count">{{ group.files.length }}</span></h2>
-                  <button v-for="file in group.files" :key="file.path" class="file-row"
-                    :class="{ selected: selectedFile?.path === file.path && staged === group.staged }"
-                    :title="file.original ? file.original + ' → ' + file.path : file.path"
-                    @click="selectFile(file, group.staged)"
-                    @contextmenu.prevent="context($event, [{ label: group.staged ? 'unstage' : 'stage', run: () => fileAction(file, group.staged) }])">
-                    <code :class="{ conflict: file.conflict }">{{ file.index + file.worktree }}</code><span class="truncate">{{ file.path }}</span>
-                  </button>
-                </template>
-              </div>
+              <VirtualRows v-if="fileRows.length" v-slot="{ row }" :rows="fileRows" :row-height="32" :reset-key="store.active">
+                <h2 v-if="row.kind === 'heading'">{{ t(row.label) }} <span class="count">{{ row.count }}</span></h2>
+                <button v-else class="file-row"
+                  :class="{ selected: selectedFile?.path === row.file.path && staged === row.staged }"
+                  :title="row.file.original ? row.file.original + ' → ' + row.file.path : row.file.path"
+                  @click="selectFile(row.file, row.staged)"
+                  @contextmenu.prevent="context($event, [{ label: row.staged ? 'unstage' : 'stage', run: () => row.kind === 'file' && fileAction(row.file, row.staged) }])">
+                  <code :class="{ conflict: row.file.conflict }">{{ row.file.index + row.file.worktree }}</code>
+                  <span class="truncate">{{ row.file.path }}</span>
+                </button>
+              </VirtualRows>
+              <p v-else class="placeholder fill">{{ t(loading ? 'loading' : 'noFiles') }}</p>
               <form class="commit-form" @submit.prevent="execute({ kind: 'commit', message, amend })">
                 <label for="message">{{ t('message') }}</label><textarea id="message" v-model="message" rows="3" required></textarea>
                 <label class="check"><input v-model="amend" type="checkbox">{{ t('amend') }}</label>
@@ -455,12 +470,13 @@ onUnmounted(() => {
                     {{ t(staged ? 'unstageLines' : 'stageLines') }}
                   </button>
                 </div>
-                <div v-if="details" class="patch scroll">
-                  <label v-for="(line, index) in diffLines" :key="index" :class="line.startsWith('+') ? 'addition' : line.startsWith('-') ? 'deletion' : line.startsWith('@@') ? 'hunk' : ''">
-                    <input v-if="lineMode && /^[+-]/.test(line) && !/^(\+\+\+ |--- )/.test(line)" v-model="chosenLines" type="checkbox" :value="index" :aria-label="line">
+                <VirtualRows v-if="details" v-slot="{ row: line, index }" class="patch" :rows="diffLines" :row-height="22"
+                  :columns="diffColumns" :reset-key="selectedFile.path">
+                  <label class="diff-row" :class="patchClass(line)">
+                    <input v-if="lineMode && index > firstHunk && /^[+-]/.test(line)" v-model="chosenLines" type="checkbox" :value="index" :aria-label="line">
                     <span>{{ line || ' ' }}</span>
                   </label>
-                </div>
+                </VirtualRows>
                 <p v-else class="placeholder">{{ t('noDiff') }}</p>
               </template>
               <p v-else class="placeholder">{{ t('selectFile') }}</p>
@@ -485,10 +501,11 @@ onUnmounted(() => {
     <div v-if="form" class="overlay" @click.self="!working && (form = '')">
       <form class="dialog" role="dialog" aria-modal="true" :aria-label="t(form)" @submit.prevent="submitAction">
         <h2>{{ t(form) }}</h2>
+        <p v-if="error" class="dialog-error" role="alert">{{ t(error) }}</p>
         <label v-if="form === 'clone'">{{ t('remote') }}<input v-model="cloneUrl" type="text" autocomplete="off" required></label>
         <label v-if="['clone','branch','tag','stash'].includes(form)">{{ t(form === 'clone' ? 'folderName' : form === 'stash' ? 'message' : 'name') }}
           <input v-model="formName" :required="form !== 'stash'" autocomplete="off"></label>
-        <label v-if="!['clone','branch','stash','sequence'].includes(form)">{{ t(form === 'stashPop' ? 'stashes' : 'target') }}<input v-model="target" :list="form === 'stashPop' ? 'stashes' : 'references'" required></label>
+        <label v-if="!['clone','stash','sequence'].includes(form)">{{ t(form === 'stashPop' ? 'stashes' : 'target') }}<input v-model="target" :list="form === 'stashPop' ? 'stashes' : 'references'" :required="form !== 'branch'"></label>
         <datalist id="references"><option v-for="reference in refs" :key="reference" :value="reference"></option></datalist>
         <datalist id="stashes"><option v-for="entry in stashList" :key="entry" :value="entry"></option></datalist>
         <label v-if="form === 'reset'">{{ t('reset') }}<select v-model="resetMode"><option v-for="mode in ['soft','mixed','hard']" :key="mode" :value="mode">{{ t(mode) }}</option></select></label>

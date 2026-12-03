@@ -17,10 +17,11 @@ pwsh -File scripts/build-msix.ps1 `
   -PublisherDisplayName 'Your publisher name' `
   -Version '0.1.0.0' `
   -Executable '.\gitcanvas.exe' `
+  -Notices '.\THIRD_PARTY_NOTICES.txt' `
   -Output '.\GitCanvas-x64.msix'
 ```
 
-该脚本用 MakeAppx 创建未签名 MSIX。用于本机侧载验证时，用 Subject 匹配的代码签名证书签名，并在测试机配置信任。私钥和密码放在平台秘密存储中。采用 Store 时，按账户的 Partner Center 提交流程上传应用包并由 Store 签名。向认证人员说明 `runFullTrust` 用于启动用户安装的 Git，并说明 WebView2 Runtime 和 Git for Windows 前置条件。
+该脚本用 MakeAppx 创建未签名 MSIX。Windows CI 也会用开发身份生成一个测试包。重新打包前，从独立 EXE 产物中取出 EXE 与许可文件。用于本机侧载验证时，用 Subject 匹配的代码签名证书签名，并在测试机配置信任。私钥和密码放在平台秘密存储中。采用 Store 时，按账户的 Partner Center 提交流程上传应用包并由 Store 签名。向认证人员说明 `runFullTrust` 用于启动用户安装的 Git，并说明 WebView2 Runtime 和 Git for Windows 前置条件。
 
 在 Windows 10 和 Windows 11 上验证封装后的 PATH、Git 进程启动、外部 Git Credential Manager、SSH 交互、应用数据目录及卸载。用 Windows App Certification Kit 验证包。当前模板仅配置 x64，商店身份及签名需要实际发布者资料。
 
