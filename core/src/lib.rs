@@ -155,18 +155,26 @@ impl Git {
 
     fn run(&self, repo: &Path, args: &[&str], input: Option<&str>) -> Result<Vec<u8>> {
         let mut cmd = Command::new(&self.exe);
-        cmd.current_dir(repo)
-            .args([
-                "--no-pager",
-                "--literal-pathspecs",
-                "-c",
-                "color.ui=false",
-                "-c",
-                "protocol.ext.allow=never",
-                "-c",
-                "protocol.file.allow=user",
-            ])
-            .args(args)
+        cmd.current_dir(repo).args([
+            "--no-pager",
+            "-c",
+            "color.ui=false",
+            "-c",
+            "protocol.ext.allow=never",
+            "-c",
+            "protocol.file.allow=user",
+        ]);
+        let path_command = matches!(args.first(), Some(&"add" | &"rm" | &"checkout"))
+            || args.starts_with(&["reset", "HEAD"])
+            || (args.starts_with(&["diff"]) && !args.starts_with(&["diff", "--no-index"]));
+        if path_command {
+            cmd.arg("--literal-pathspecs");
+        }
+        cmd.args(args)
+            .env_remove("GIT_LITERAL_PATHSPECS")
+            .env_remove("GIT_GLOB_PATHSPECS")
+            .env_remove("GIT_NOGLOB_PATHSPECS")
+            .env_remove("GIT_ICASE_PATHSPECS")
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_INDEX_FILE")
