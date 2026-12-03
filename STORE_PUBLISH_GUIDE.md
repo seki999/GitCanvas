@@ -8,7 +8,9 @@
 
 ## MSIX 路径
 
-在装有 Windows SDK 的 x64 Windows 中运行。用 Partner Center 的实际信息替换示例值。Store 使用四段版本号，提交包的第四段为 0。
+在 GitHub Actions 手动运行 **Windows x64** 工作流，并填写三个 Partner Center 身份字段。下载 `GitCanvas-Windows-x64-MSIX-store` 并核对包身份。空着三个输入时生成仅供测试的 `GitCanvas-Windows-x64-MSIX-development`。CI 打包不会上传至 Partner Center。
+
+也可以在装有 Windows SDK 的 x64 Windows 中运行。用 Partner Center 的实际信息替换示例值。Store 使用四段版本号，提交包的第四段为 0。
 
 ```powershell
 pwsh -File scripts/build-msix.ps1 `
