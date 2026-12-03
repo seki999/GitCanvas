@@ -317,13 +317,9 @@ impl Git {
     }
 
     pub fn branch(&self, repo: &Path) -> Result<String> {
-        Ok(self
-            .text(repo, &["rev-parse", "--abbrev-ref", "HEAD"])
-            .map(|v| v.trim_end().to_owned())
-            .or_else(|_| {
-                self.text(repo, &["symbolic-ref", "--short", "HEAD"])
-                    .map(|v| v.trim_end().to_owned())
-            })?)
+        self.text(repo, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+            .or_else(|_| self.text(repo, &["rev-parse", "--abbrev-ref", "HEAD"]))
+            .map(|name| name.trim_end().to_owned())
     }
 
     pub fn status(&self, repo: &Path) -> Result<Vec<FileStatus>> {

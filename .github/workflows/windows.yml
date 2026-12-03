@@ -39,11 +39,14 @@ jobs:
           $release = 'target/x86_64-pc-windows-msvc/release'
           $installers = New-Item -ItemType Directory target/artifacts/installers
           $standalone = New-Item -ItemType Directory target/artifacts/unpackaged
-          Copy-Item (Get-Item "$release/bundle/msi/*.msi") $installers
-          Copy-Item (Get-Item "$release/bundle/nsis/*.exe") $installers
-          Copy-Item "$release/gitcanvas.exe" $standalone
+          Copy-Item -Path "$release/bundle/msi/*.msi" -Destination $installers.FullName
+          Copy-Item -Path "$release/bundle/nsis/*.exe" -Destination $installers.FullName
+          Copy-Item "$release/gitcanvas.exe" $standalone.FullName
+          if (!(Get-ChildItem $installers.FullName -Filter '*.msi') -or !(Get-ChildItem $installers.FullName -Filter '*.exe')) {
+            throw 'Expected both the MSI and NSIS installers.'
+          }
           foreach ($folder in @($installers, $standalone)) {
-            Copy-Item target/notices/THIRD_PARTY_NOTICES.txt $folder
+            Copy-Item target/notices/THIRD_PARTY_NOTICES.txt $folder.FullName
           }
       - name: Upload MSI and EXE
         uses: actions/upload-artifact@v4

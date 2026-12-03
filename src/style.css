@@ -117,9 +117,6 @@ main { display: flex; min-width: 0; min-height: 0; flex-direction: column; }
 .inspector-head strong { margin-right: auto; }
 .inspector-head code { color: var(--muted); }
 .patch { padding: 6px 0; white-space: pre; font-size: 12px; }
-.patch > div, .patch > label { display: block; width: max-content; min-width: 100%; padding: 1px 14px; }
-.patch > label { min-height: 20px; }
-.patch input { margin: 0 7px 0 0; vertical-align: text-bottom; }
 .addition { background: var(--add); }
 .deletion { background: var(--delete); }
 .hunk { background: var(--hunk); }

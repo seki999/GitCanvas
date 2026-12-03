@@ -479,3 +479,62 @@ fn deletion_conflict_can_take_the_deleted_side() {
     assert!(!dir.join(path).exists());
     assert!(!engine.status(dir).unwrap().iter().any(|file| file.conflict));
 }
+
+#[test]
+fn clone_checks_out_a_real_commit_in_a_unicode_destination() {
+    const PARENT: &str = "GITCANVAS_TEST_CLONE_PARENT";
+    const URL: &str = "https://fixture.invalid/repo.git";
+    if let Some(parent) = std::env::var_os(PARENT) {
+        let git = Git::discover().unwrap();
+        let root = git
+            .clone_repo(Path::new(&parent), URL, "拷贝 クローン")
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("fixture.txt")).unwrap(),
+            "clone fixture\n"
+        );
+        assert_eq!(git.history(&root, 0, 20, "").unwrap().len(), 1);
+        return;
+    }
+    let (source, engine) = fixture();
+    fs::write(source.path().join("fixture.txt"), "clone fixture\n").unwrap();
+    stage(&engine, source.path(), "fixture.txt");
+    commit(&engine, source.path(), "clone fixture");
+    let remote = tempfile::tempdir().unwrap();
+    git(
+        remote.path(),
+        &[
+            "clone",
+            "--bare",
+            source.path().to_str().unwrap(),
+            "origin.git",
+        ],
+    );
+    let destination = tempfile::tempdir().unwrap();
+    let local_remote = remote.path().join("origin.git");
+    let local_path = local_remote.to_str().unwrap().replace('\\', "/");
+    let result = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "clone_checks_out_a_real_commit_in_a_unicode_destination",
+            "--nocapture",
+        ])
+        .env(PARENT, destination.path())
+        .env("GIT_ALLOW_PROTOCOL", "file")
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", format!("url.{local_path}.insteadOf"))
+        .env("GIT_CONFIG_VALUE_0", URL)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            destination.path().join("test.gitconfig"),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
