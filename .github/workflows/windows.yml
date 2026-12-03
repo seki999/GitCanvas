@@ -1,0 +1,48 @@
+name: Windows x64
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-x64
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: cargo fmt --all -- --check
+      - run: cargo test --locked -p gitcanvas-core
+      - run: cargo check --locked -p gitcanvas --target x86_64-pc-windows-msvc
+      - run: npm run tauri -- build --target x86_64-pc-windows-msvc --bundles msi,nsis --ci -- --locked
+      - name: Upload MSI and EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: GitCanvas-Windows-x64
+          path: |
+            target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
+            target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          if-no-files-found: error
+      - name: Upload unpackaged x64 executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: GitCanvas-Windows-x64-unpackaged
+          path: target/x86_64-pc-windows-msvc/release/gitcanvas.exe
+          if-no-files-found: error
